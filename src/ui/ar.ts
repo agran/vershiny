@@ -12,7 +12,7 @@
  * центру и расходились у краёв.
  */
 
-import { DEFAULT_CAMERA_FOV_DEG, getCalibration } from "../core/calibration";
+import { getCameraFovDeg } from "../core/calibration";
 import {
   applyCoverCrop,
   applyZoom,
@@ -124,9 +124,7 @@ export interface ArSession {
 
 /** Базовый угол обзора по длинной стороне кадра камеры (калибровка), рад */
 function baseFovRad(): number {
-  return (
-    ((getCalibration().cameraFovDeg ?? DEFAULT_CAMERA_FOV_DEG) * Math.PI) / 180
-  );
+  return (getCameraFovDeg() * Math.PI) / 180;
 }
 
 /** Видимый FOV кадра после зума, доворота и центрального cover-кропа. */
@@ -495,13 +493,7 @@ export async function startAr(
       `${videoEl.videoHeight}|${width}|${height}`;
     if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
       const tVideo = perfEnabled ? performance.now() : 0;
-      drawVideoAligned(
-        vctx,
-        videoEl,
-        width,
-        height,
-        currentFrameRotationDeg(),
-      );
+      drawVideoAligned(vctx, videoEl, width, height, currentFrameRotationDeg());
       if (perfEnabled) perfPhase("video", performance.now() - tVideo);
     } else {
       vctx.fillStyle = "#000";
@@ -567,8 +559,7 @@ export async function startAr(
   function trackFrameSize(): { w: number; h: number } {
     try {
       const settings = stream.getVideoTracks()[0]?.getSettings() as
-        | { width?: number; height?: number }
-        | undefined;
+        { width?: number; height?: number } | undefined;
       if (settings && settings.width && settings.height) {
         return { w: settings.width, h: settings.height };
       }
@@ -634,11 +625,7 @@ export async function startAr(
       // Видео — только без rVFC, при смене геометрии без нового кадра
       // (поворот окна, resize, новый поток) или когда кадры камеры давно
       // не шли (цепочка rVFC могла умереть на паузе видео — перевзвести)
-      if (
-        !hasRvfc ||
-        videoLayoutChanged() ||
-        nowMs - lastVideoFrameAt > 200
-      ) {
+      if (!hasRvfc || videoLayoutChanged() || nowMs - lastVideoFrameAt > 200) {
         armRvfc();
         drawVideoLayer();
       }
@@ -796,7 +783,12 @@ interface ArOverlayCache {
   /** Подписи, полная непрозрачность */
   labels: HTMLCanvasElement | null;
   /** Снимок вида, под который построен кадр (азимут — центр запаса) */
-  anchor: { azRad: number; tiltRad: number; fovRad: number; fovVRad: number } | null;
+  anchor: {
+    azRad: number;
+    tiltRad: number;
+    fovRad: number;
+    fovVRad: number;
+  } | null;
   /** Поля запаса, px устройства */
   marginX: number;
   marginY: number;
@@ -948,7 +940,8 @@ export function drawArOverlayCached(
   // повороте): буфер кэша тогда тоже нулевой, и drawImage бросил бы
   // InvalidStateError — а он гасит rAF-цикл AR до следующего перезапуска
   if (!width || !height) return;
-  const uiScale = ctx.canvas.clientWidth > 0 ? width / ctx.canvas.clientWidth : 1;
+  const uiScale =
+    ctx.canvas.clientWidth > 0 ? width / ctx.canvas.clientWidth : 1;
 
   // Запас кэша вокруг кадра: поле под крен + дрейф. Проекция оверлея считает
   // по углам видимого кадра, поэтому масштаб px/рад берём из overlayView
@@ -1012,8 +1005,7 @@ export function drawArOverlayCached(
   const hasPrev =
     Number.isFinite(cache.lastAz) && Number.isFinite(cache.lastTilt);
   cache.movingFrames =
-    hasPrev &&
-    (azDeltaPx > MOTION_DELTA_PX || tiltDeltaPx > MOTION_DELTA_PX)
+    hasPrev && (azDeltaPx > MOTION_DELTA_PX || tiltDeltaPx > MOTION_DELTA_PX)
       ? cache.movingFrames + 1
       : 0;
   const moving = cache.movingFrames >= MOTION_FRAMES;
@@ -1033,8 +1025,7 @@ export function drawArOverlayCached(
         Math.max(
           1,
           (PINHOLE_EDGE_EPS_PX * uiScale) / Math.tan(fovH / 2) ** 2,
-        ) ||
-      driftTiltPx > TILT_DRIFT_PX
+        ) || driftTiltPx > TILT_DRIFT_PX
     : moving
       ? driftAzPx > marginX * MOVE_AZ_FRAC ||
         driftTiltPx > marginY * MOVE_TILT_FRAC
@@ -1104,7 +1095,12 @@ export function drawArOverlayCached(
     rctx.restore();
     lctx.restore();
 
-    cache.anchor = { azRad: anchorAz, tiltRad: tilt, fovRad: fovH, fovVRad: fovV };
+    cache.anchor = {
+      azRad: anchorAz,
+      tiltRad: tilt,
+      fovRad: fovH,
+      fovVRad: fovV,
+    };
     cache.marginX = marginX;
     cache.marginY = marginY;
     cache.width = bufW;
@@ -1213,8 +1209,7 @@ function setupArDebug(
     update: () => {
       const so = screen.orientation;
       // Больше секунды без кадров камеры — видео стоит (пауза/конец потока)
-      const camStalled =
-        camLastAt > 0 && performance.now() - camLastAt > 1500;
+      const camStalled = camLastAt > 0 && performance.now() - camLastAt > 1500;
       el.textContent =
         `β=${f(beta)} γ=${f(gamma)}\n` +
         `win: ${so?.type ?? "?"} ${so?.angle ?? "?"}°\n` +

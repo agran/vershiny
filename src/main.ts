@@ -306,13 +306,21 @@ const view: ViewState = {
 function syncFov(): void {
   const { width, height } = canvas;
   if (!width || !height) return;
-  const baseDeg = getCalibration().cameraFovDeg ?? DEFAULT_CAMERA_FOV_DEG;
+  const baseDeg = getCameraFovDeg();
   const fov = fovForFrame(toRad(baseDeg), width, height);
   view.fovRad = fov.h;
   view.fovVRad = fov.v;
 }
 syncFov();
 resize();
+// Модель телефона приходит асинхронно: если по ней нашёлся угол, которого не
+// было в кеше, пересчитываем проекцию и рисуем заново
+void detectDeviceFov().then((changed) => {
+  if (changed) {
+    syncFov();
+    draw();
+  }
+});
 
 /** Предел наклона камеры, рад */
 const MAX_TILT = toRad(45);
@@ -536,7 +544,7 @@ let lastTap = 0; // для двойного тапа (перемещение в�
 const activePointers = new Map<number, { x: number; y: number }>();
 /** Расстояние между пальцами и поле зрения на момент начала pinch */
 let pinchStartDist = 0;
-let pinchStartFovDeg = DEFAULT_CAMERA_FOV_DEG;
+let pinchStartFovDeg = 70;
 
 canvas.addEventListener("pointerdown", (ev) => {
   // Первый жест — попытка зафиксировать системную ориентацию окна:
@@ -552,7 +560,7 @@ canvas.addEventListener("pointerdown", (ev) => {
   if (activePointers.size === 2 && arSession) {
     const [a, b] = [...activePointers.values()];
     pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y);
-    pinchStartFovDeg = getCalibration().cameraFovDeg ?? DEFAULT_CAMERA_FOV_DEG;
+    pinchStartFovDeg = getCameraFovDeg();
     dragging = false;
     return;
   }
@@ -818,10 +826,11 @@ import {
   shouldAutoStartAr,
 } from "./core/ar-mode";
 import {
-  DEFAULT_CAMERA_FOV_DEG,
   getCalibration,
+  getCameraFovDeg,
   setCalibration,
 } from "./core/calibration";
+import { detectDeviceFov } from "./core/device-fov";
 import { destination, distanceM } from "./core/geo";
 import { orientationTracker } from "./core/orientation";
 import { perfCount, perfEnabled, perfFrame } from "./core/perf";
@@ -2316,11 +2325,9 @@ function flashButton(btn: HTMLButtonElement, ms = 200): void {
 
 /** Звук затвора при сохранении фото (public/media) */
 function playShutterSound(): void {
-  new Audio(`${import.meta.env.BASE_URL}media/photo.mp3`)
-    .play()
-    .catch(() => {
-      // Автовоспроизведение мог отклонить браузер — тишина не критична
-    });
+  new Audio(`${import.meta.env.BASE_URL}media/photo.mp3`).play().catch(() => {
+    // Автовоспроизведение мог отклонить браузер — тишина не критична
+  });
 }
 
 function setTitle(el: HTMLElement, key: TitleKey): void {
@@ -2903,10 +2910,7 @@ function setupNavPad(): void {
         // не спросив GPS, и кнопка кричала об ошибке при рабочей геолокации.
         // Статус «Определяем положение…» — только если фикс задерживается:
         // мгновенный ответ кеша системы иначе мигал бы плашкой долю секунды
-        const waitingTimer = setTimeout(
-          () => setStatus(t("waitingGps")),
-          400,
-        );
+        const waitingTimer = setTimeout(() => setStatus(t("waitingGps")), 400);
         void getFreshPosition().then((pos) => {
           clearTimeout(waitingTimer);
           if (!pos) {
@@ -2921,8 +2925,11 @@ function setupNavPad(): void {
           orientationTracker.setLocation(pos.lat, pos.lon);
           // Возврат к геопозиции возвращает и взгляд на текущий компас:
           // ручные поправки направления (азимут и наклон) отбрасываются,
-          // контуры встают туда, куда смотрит человек. Ручной остаётся
-          // только подстройка угла обзора камеры (фокусного расстояния)
+          // контуры встают туда, куда смотрит человек. Угол обзора камеры
+          // тоже возвращается к значению по базе моделей (или общему
+          // умолчанию): ручная подгонка pinch-ем остаётся только до этой кнопки
+          setCalibration({ cameraFovDeg: null });
+          syncFov();
           orientationTracker.resetManualOffsets();
           // Никуда не двигались (в пределах 100 м — порога кнопки) и высоту
           // не меняли — пересчитывать нечего: «Расчёт панорамы…» на месте

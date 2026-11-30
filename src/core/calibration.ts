@@ -23,6 +23,21 @@
 /** Угол обзора по длинной стороне кадра по умолчанию — примерно как у камеры телефона */
 export const DEFAULT_CAMERA_FOV_DEG = 70;
 
+/**
+ * Угол обзора «по умолчанию» для этого аппарата: по базе моделей (Android),
+ * иначе общий. К нему возвращает сброс калибровки и кнопка геопозиции.
+ */
+export function defaultCameraFovDeg(): number {
+  return getDeviceFovDeg() ?? DEFAULT_CAMERA_FOV_DEG;
+}
+
+/** Действующий угол обзора: подстроенный вручную, а если его нет — по умолчанию */
+export function getCameraFovDeg(): number {
+  return getCalibration().cameraFovDeg ?? defaultCameraFovDeg();
+}
+
+import { getDeviceFovDeg } from "./device-fov";
+
 const STORAGE_KEY = "vershiny-calibration";
 
 /**

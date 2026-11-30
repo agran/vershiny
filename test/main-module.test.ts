@@ -255,20 +255,20 @@ describe("гонка таймера статуса", () => {
 
     // Геолокация есть, но спутники не отвечают: «К моему положению»
     // завершится отказом, и статус получит таймер автоочистки (4 с)
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-      new Response('{"region":"x","generated":"","peaks":[]}', {
-        headers: { "content-type": "application/json" },
-      }),
-    ));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response('{"region":"x","generated":"","peaks":[]}', {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
     const failingGeolocation = {
       // Отказ приходит не сразу: сначала срабатывает таймаут «быстрого
       // фикса» (4 с), и только потом — отказ точного запроса. Так статус
       // «Не удалось определить положение» появляется ПОСЛЕ наших advance,
       // и его 4-секундная автоочистка не успевает сработать внутри окна
-      getCurrentPosition: (
-        _ok: unknown,
-        err: () => void,
-      ) => {
+      getCurrentPosition: (_ok: unknown, err: () => void) => {
         setTimeout(err, 5_000);
       },
     };
@@ -314,7 +314,7 @@ describe("возврат к геопозиции", () => {
     vi.useRealTimers();
   });
 
-  it("сбрасывает ручные поправки направления, поле зрения остаётся", async () => {
+  it("сбрасывает ручные поправки направления и возвращает угол обзора к умолчанию", async () => {
     vi.resetModules();
     await import("../src/main");
     const { setCalibration, getCalibration } =
@@ -338,8 +338,8 @@ describe("возврат к геопозиции", () => {
     await vi.waitFor(() => expect(getCalibration().azimuthDeg).toBe(0));
     // Наклон — тоже ручная поправка направления: сбрасывается
     expect(getCalibration().tiltDeg).toBe(0);
-    // Угол обзора камеры (фокусное расстояние) — не трогаем
-    expect(getCalibration().cameraFovDeg).toBe(58);
+    // Угол обзора возвращается к значению по базе моделей / общему умолчанию
+    expect(getCalibration().cameraFovDeg).toBeNull();
   });
 
   it("не пересчитывает панораму, если положение не изменилось", async () => {
@@ -570,4 +570,3 @@ describe("докачка региона обновляет DEM воркера", 
     );
   });
 });
-
