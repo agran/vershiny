@@ -10,6 +10,7 @@ import {
   fovForModel,
   fovFromEquivMm,
   getDeviceFovDeg,
+  modelFromUserAgent,
 } from "../src/core/device-fov";
 
 const store = new Map<string, string>();
@@ -18,6 +19,43 @@ vi.stubGlobal("localStorage", {
   setItem: (k: string, v: string) => void store.set(k, v),
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
+});
+
+describe("modelFromUserAgent", () => {
+  it("достаёт модель, где её не скрыли", () => {
+    expect(
+      modelFromUserAgent(
+        "Mozilla/5.0 (Linux; arm_64; Android 12; M2102J20SG) YaBrowser/22.7",
+      ),
+    ).toBe("M2102J20SG");
+    expect(
+      modelFromUserAgent(
+        "Mozilla/5.0 (Linux; Android 8.0.0; SM-G950F Build/R16NW) Chrome/70",
+      ),
+    ).toBe("SM-G950F");
+    expect(
+      modelFromUserAgent(
+        "Mozilla/5.0 (Linux; Android 14; moto g54 5G) Chrome/124",
+      ),
+    ).toBe("moto g54 5G");
+  });
+
+  it("отбрасывает «K», служебные слова Firefox и не-Android", () => {
+    expect(
+      modelFromUserAgent("Mozilla/5.0 (Linux; Android 10; K) Chrome/124"),
+    ).toBeNull();
+    expect(
+      modelFromUserAgent(
+        "Mozilla/5.0 (Android 14; Mobile; rv:126.0) Gecko/126.0",
+      ),
+    ).toBeNull();
+    expect(
+      modelFromUserAgent("Mozilla/5.0 (Android 14; Tablet; rv:126.0)"),
+    ).toBeNull();
+    expect(
+      modelFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)"),
+    ).toBeNull();
+  });
 });
 
 describe("fovFromEquivMm", () => {
@@ -58,6 +96,15 @@ describe("fovForModel", () => {
     expect(fovForModel("22101320G")).toBeCloseTo(fovFromEquivMm(26), 6);
     expect(fovForModel("22101316UG")).toBeCloseTo(fovFromEquivMm(26), 6);
     expect(fovForModel("2210132G")).toBeCloseTo(fovFromEquivMm(23), 6); // Xiaomi 13 Pro
+  });
+
+  it("новинки вне таблицы получают значение по семейству кода", () => {
+    expect(fovForModel("SM-S999B")).toBeCloseTo(fovFromEquivMm(24), 6);
+    expect(fovForModel("SM-A999F")).toBeCloseTo(fovFromEquivMm(26), 6);
+    expect(fovForModel("Pixel 12 Pro")).toBeCloseTo(fovFromEquivMm(25), 6);
+    expect(fovForModel("Infinix X9999")).toBeCloseTo(fovFromEquivMm(27), 6);
+    // Точная запись сильнее семейства: S22 Ultra — 23 мм, а не 24 как у SM-S9
+    expect(fovForModel("SM-S908B")).toBeCloseTo(fovFromEquivMm(23), 6);
   });
 
   it("неизвестная модель и скрытая «K» — null", () => {
@@ -117,5 +164,74 @@ describe("detectDeviceFov", () => {
     expect(await detectDeviceFov()).toBe(true);
     expect(getDeviceFovDeg()).toBeCloseTo(fovFromEquivMm(24), 6);
     expect(store.get("vershiny-device-model")).toBe("SM-S928B");
+  });
+
+  it("Android с моделью вне базы и без семейства получает самое частое — 26 мм", async () => {
+    vi.stubGlobal("navigator", {
+      userAgentData: {
+        platform: "Android",
+        getHighEntropyValues: async () => ({ model: "XYZ-123" }),
+      },
+    });
+    await detectDeviceFov();
+    expect(getDeviceFovDeg()).toBeCloseTo(fovFromEquivMm(26), 6);
+  });
+});
+
+describe("getDeviceFovDeg по платформе", () => {
+  /** Свежий модуль: результат кешируется на время жизни страницы */
+  async function freshFor(userAgent: string, cachedModel?: string) {
+    store.clear();
+    if (cachedModel) store.set("vershiny-device-model", cachedModel);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    vi.stubGlobal("navigator", { userAgent: userAgent });
+    vi.resetModules();
+    return import("../src/core/device-fov");
+  }
+
+  it("iPhone — 26 мм: модель в Safari скрыта, это самое частое фокусное", async () => {
+    const m = await freshFor(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15",
+    );
+    expect(m.getDeviceFovDeg()).toBeCloseTo(m.fovFromEquivMm(26), 6);
+  });
+
+  it("Android без userAgentData (Firefox) — 26 мм", async () => {
+    const m = await freshFor("Mozilla/5.0 (Android 14; Mobile; rv:126.0)");
+    expect(m.getDeviceFovDeg()).toBeCloseTo(m.fovFromEquivMm(26), 6);
+  });
+
+  it("Android с моделью прямо в User-Agent (Яндекс.Браузер, Samsung Internet)", async () => {
+    const yandex = await freshFor(
+      "Mozilla/5.0 (Linux; arm_64; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 YaBrowser/24.4.4.1015.00 SA/3 Mobile Safari/537.36",
+    );
+    expect(yandex.getDeviceFovDeg()).toBeCloseTo(yandex.fovFromEquivMm(24), 6);
+    const samsung = await freshFor(
+      "Mozilla/5.0 (Linux; Android 13; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/24.0 Chrome/117.0.0.0 Mobile Safari/537.36",
+    );
+    expect(samsung.getDeviceFovDeg()).toBeCloseTo(
+      samsung.fovFromEquivMm(26),
+      6,
+    );
+  });
+
+  it("известная модель из кеша важнее платформенного значения", async () => {
+    const m = await freshFor("Mozilla/5.0 (Linux; Android 10; K)", "SM-S928B");
+    expect(m.getDeviceFovDeg()).toBeCloseTo(m.fovFromEquivMm(24), 6);
+  });
+
+  it("десктоп и iPad — null: остаётся общее умолчание", async () => {
+    const m = await freshFor(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126",
+    );
+    expect(m.getDeviceFovDeg()).toBeNull();
+    const ipad = await freshFor(
+      "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15",
+    );
+    expect(ipad.getDeviceFovDeg()).toBeNull();
   });
 });

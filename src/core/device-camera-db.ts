@@ -364,3 +364,27 @@ const ROWS: Row[] = [
 export const DEVICE_CAMERAS: DeviceCamera[] = ROWS.map(
   ([name, equivMm, models]) => ({ name, equivMm, models: models.split("|") }),
 );
+
+/**
+ * Запасные значения для моделей, которых нет в таблице: по семейству кода
+ * или бренду, где фокусное у новых моделей почти не меняется. Короче любого
+ * префикса из ROWS, поэтому проигрывают точной записи, но ловят новинки
+ * (Galaxy S27, Pixel 12, свежие Infinix и т. п.).
+ */
+export const FAMILY_CAMERAS: DeviceCamera[] = (
+  [
+    ["Samsung Galaxy S / Z (новые)", 24, "SM-S9|SM-S7|SM-F7|SM-F9"],
+    [
+      "Samsung Galaxy A / M / G / N / E (прочие)",
+      26,
+      "SM-A|SM-M|SM-G|SM-N|SM-E",
+    ],
+    ["Google Pixel (новые)", 25, "PIXEL"],
+    ["realme (прочие)", 26, "RMX"],
+    ["Infinix / Tecno / itel (прочие)", 27, "INFINIX|TECNO|ITEL"],
+  ] satisfies Row[]
+).map(([name, equivMm, models]) => ({
+  name,
+  equivMm,
+  models: models.split("|"),
+}));

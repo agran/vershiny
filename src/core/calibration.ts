@@ -24,8 +24,9 @@
 export const DEFAULT_CAMERA_FOV_DEG = 70;
 
 /**
- * Угол обзора «по умолчанию» для этого аппарата: по базе моделей (Android),
- * иначе общий. К нему возвращает сброс калибровки и кнопка геопозиции.
+ * Угол обзора «по умолчанию» для этого аппарата: по базе моделей и запасным
+ * значениям (Android, iPhone), иначе общий. К нему возвращает сброс калибровки
+ * и кнопка геопозиции.
  */
 export function defaultCameraFovDeg(): number {
   return getDeviceFovDeg() ?? DEFAULT_CAMERA_FOV_DEG;
