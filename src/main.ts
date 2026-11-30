@@ -2831,6 +2831,110 @@ function hideButtonCaptions(): void {
   }
 }
 
+/** Показать подписи кнопок снова (долгое нажатие на любую из них) */
+function showButtonCaptions(): void {
+  captionsVisible = true;
+  for (const c of captionEntries) c.root.style.display = "";
+  ensureCaptionLayer().layer.style.display = "";
+  layoutCaptions();
+}
+
+/** Сколько надо держать палец, чтобы показались подписи */
+const CAPTION_LONG_PRESS_MS = 500;
+/** Сколько подписи остаются после отпускания пальца: прочитать, что под ним */
+const CAPTION_HOLD_AFTER_RELEASE_MS = 2500;
+/** Сдвиг пальца, после которого нажатие — уже не «удержание» */
+const LONG_PRESS_SLOP_PX = 10;
+
+/**
+ * Подписи по долгому нажатию: после начальной загрузки они скрыты, а иконки
+ * без слов подсказывают не всегда. Задержать палец на любой кнопке дольше
+ * полусекунды — подписи появляются у всех кнопок сразу (как при запуске),
+ * и остаются ещё пару секунд после отпускания. Нажатие, раскрывшее подписи,
+ * кнопку НЕ срабатывает: человек хотел узнать, что она делает, а не нажать.
+ */
+function installCaptionLongPress(): void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  let startX = 0;
+  let startY = 0;
+  /** Долгое нажатие сработало и следующий click надо погасить */
+  let fired = false;
+  /** Подписи показало именно оно — ему же их и убирать */
+  let shownByPress = false;
+
+  const captionButton = (target: EventTarget | null): boolean =>
+    target instanceof Node &&
+    captionEntries.some((c) => c.btn.contains(target));
+  const cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+
+  document.addEventListener(
+    "pointerdown",
+    (ev) => {
+      fired = false;
+      cancel();
+      if (!captionButton(ev.target)) return;
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = null;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      timer = setTimeout(() => {
+        timer = null;
+        fired = true;
+        if (!captionsVisible) {
+          shownByPress = true;
+          showButtonCaptions();
+        }
+      }, CAPTION_LONG_PRESS_MS);
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointermove",
+    (ev) => {
+      if (
+        timer &&
+        Math.hypot(ev.clientX - startX, ev.clientY - startY) >
+          LONG_PRESS_SLOP_PX
+      )
+        cancel();
+    },
+    true,
+  );
+  const release = () => {
+    cancel();
+    // click, которым завершается удержание, приходит сразу за pointerup;
+    // если кнопку отпустили в стороне, флаг не должен «съесть» чужой click
+    setTimeout(() => (fired = false), 300);
+    if (!shownByPress) return;
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      shownByPress = false;
+      hideButtonCaptions();
+    }, CAPTION_HOLD_AFTER_RELEASE_MS);
+  };
+  document.addEventListener("pointerup", release, true);
+  document.addEventListener("pointercancel", release, true);
+  document.addEventListener(
+    "click",
+    (ev) => {
+      if (!fired || !captionButton(ev.target)) return;
+      fired = false;
+      ev.preventDefault();
+      ev.stopPropagation();
+    },
+    true,
+  );
+  // Долгое нажатие на Android открывает контекстное меню — оно не нужно
+  document.addEventListener("contextmenu", (ev) => {
+    if (captionButton(ev.target)) ev.preventDefault();
+  });
+}
+installCaptionLongPress();
+
 /** Перевести подписи интерфейса после смены языка */
 function relabelUi(): void {
   for (const { el, key } of localizedTitles) {

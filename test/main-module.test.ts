@@ -486,6 +486,93 @@ describe("превью до полного расчёта", () => {
   });
 });
 
+describe("подписи кнопок по долгому нажатию", () => {
+  beforeEach(() => {
+    stubEnvironment();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Корень плашки подписи (display решает, показана ли она). Слой целиком
+  // не годится: в тесте стоит iOS-стаб, и постоянная подпись компаса держит
+  // слой видимым всегда
+  const captionRoot = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("div")).find(
+      (d) => d.children.length === 0 && d.textContent === "К моей геопозиции",
+    )!.parentElement!;
+  const fire = (target: Element, type: string) =>
+    target.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, clientX: 5, clientY: 5 }),
+    );
+
+  it("показываются после 0.5 с, не нажимают кнопку и скрываются после отпускания", async () => {
+    vi.resetModules();
+    await import("../src/main");
+    // Первая панорама: начальная загрузка кончилась, подписи спрятаны
+    workerInstances[0].onmessage?.(resultMessage([]));
+    expect(captionRoot().style.display).toBe("none");
+
+    vi.useFakeTimers();
+    const btn = findButton("К моей геопозиции");
+    const onClick = vi.fn();
+    btn.addEventListener("click", onClick);
+
+    fire(btn, "pointerdown");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(captionRoot().style.display).toBe("none"); // ещё рано
+    await vi.advanceTimersByTimeAsync(150);
+    expect(captionRoot().style.display).toBe("");
+
+    fire(btn, "pointerup");
+    fire(btn, "click");
+    expect(onClick).not.toHaveBeenCalled(); // удержание — не нажатие
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(captionRoot().style.display).toBe("none");
+  });
+
+  it("короткое нажатие подписи не показывает и кнопку нажимает", async () => {
+    vi.resetModules();
+    await import("../src/main");
+    workerInstances[0].onmessage?.(resultMessage([]));
+
+    vi.useFakeTimers();
+    const btn = findButton("К моей геопозиции");
+    const onClick = vi.fn();
+    btn.addEventListener("click", onClick);
+
+    fire(btn, "pointerdown");
+    await vi.advanceTimersByTimeAsync(200);
+    fire(btn, "pointerup");
+    fire(btn, "click");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(captionRoot().style.display).toBe("none");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("сдвиг пальца отменяет удержание", async () => {
+    vi.resetModules();
+    await import("../src/main");
+    workerInstances[0].onmessage?.(resultMessage([]));
+
+    vi.useFakeTimers();
+    const btn = findButton("К моей геопозиции");
+    fire(btn, "pointerdown");
+    await vi.advanceTimersByTimeAsync(200);
+    btn.dispatchEvent(
+      new MouseEvent("pointermove", {
+        bubbles: true,
+        clientX: 60,
+        clientY: 5,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(600);
+    expect(captionRoot().style.display).toBe("none");
+  });
+});
+
 describe("быстрая смена региона не постит устаревший init", () => {
   beforeEach(() => {
     stubEnvironment();
